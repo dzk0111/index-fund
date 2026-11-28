@@ -131,31 +131,57 @@
     <div id="app"></div>
 
     <script>
-        // 等雨来策略年化收益率计算
-        // 原理：根据ROE、分红率、PE值计算市值变化，得出年化收益率
-        function calculateDengyulaiReturn(initialPE, targetPE, roe, dividendRate, years) {
-            // 保留收益率 = ROE * (1 - 分红率)
-            const retentionRate = 1 - dividendRate;
-            const retainedEarningsRate = roe * retentionRate;
-            
-            // 初始净资产收益率（假设）
-            const initialNetAsset = 1; // 假设初始净资产为1
-            const initialEarnings = initialNetAsset * roe;
-            
-            // 计算n年后的净资产（考虑保留收益复利）
-            const finalNetAsset = initialNetAsset * Math.pow(1 + retainedEarningsRate, years);
-            
-            // 初始市值 = 初始PE * 初始盈利 = PE * (净资产 * ROE)
-            const initialMarketCap = initialPE * initialEarnings;
-            
-            // 期末市值 = 目标PE * 期末盈利 = 目标PE * (期末净资产 * ROE)
-            const finalEarnings = finalNetAsset * roe;
-            const finalMarketCap = targetPE * finalEarnings;
-            
-            // 年化收益率 = (期末市值 / 初始市值)^(1/n) - 1
-            const annualReturn = Math.pow(finalMarketCap / initialMarketCap, 1 / years) - 1;
-            
+        // 等雨来策略「情景模拟」年化收益率计算（狼叔口径）
+        // ⚠️ 这是条件假设下的模拟测算，不是预测、更不是承诺收益：
+        //   总收益倍数 = (目标PE ÷ 当前PE) × (1 + ROE × (1 − 派息率))^年数
+        //   年化收益率 = 总收益倍数^(1/年数) − 1
+        // 派息率（分红÷利润）= 股息率（分红÷市值）× 当前PE（市值÷利润），属数学恒等式，无需新增数据源。
+        // 例：沪深300 股息率3.2% × PE13.27 ≈ 派息率42.5%（狼叔2021年文章用30.9%，近年监管鼓励分红故提高）。
+        function calculateDengyulaiReturn(initialPE, targetPE, roe, dividendYield, years) {
+            // 派息率 = 股息率 × 当前PE，钳制在 0~1 防止异常数据
+            const payoutRatio = Math.max(0, Math.min(1, dividendYield * initialPE));
+            // 留存率 = 1 − 派息率；净利润留存带来的每股盈利增长 = ROE × 留存率
+            const retentionRate = 1 - payoutRatio;
+            const earningsGrowth = roe * retentionRate;
+            // 估值回归倍数 × 盈利复利增长 = 总收益倍数
+            const peMultiple = targetPE / initialPE;
+            const totalMultiple = peMultiple * Math.pow(1 + earningsGrowth, years);
+            // 年化收益率
+            const annualReturn = Math.pow(totalMultiple, 1 / years) - 1;
             return annualReturn * 100; // 转换为百分比
+        }
+
+        // ===== 目标PE手动设置（保存在本机浏览器，不上传服务器）=====
+        const CUSTOM_TARGET_PE_KEY = 'dyl_custom_targetpe';
+        function loadCustomTargetPE() {
+            try { return JSON.parse(localStorage.getItem(CUSTOM_TARGET_PE_KEY) || '{}'); }
+            catch (e) { return {}; }
+        }
+        function saveCustomTargetPE(data) {
+            try { localStorage.setItem(CUSTOM_TARGET_PE_KEY, JSON.stringify(data)); } catch (e) {}
+        }
+        // 实际使用的目标PE：优先用户手填值，否则用近10年分位自动值
+        function getEffectiveTargetPE(index, tab) {
+            const custom = loadCustomTargetPE();
+            if (custom[index.id] && custom[index.id][tab] != null) return custom[index.id][tab];
+            return index.targetPE ? index.targetPE[tab] : null;
+        }
+        function setCustomTargetPE(indexId, tab, value) {
+            const v = parseFloat(value);
+            if (!isFinite(v) || v <= 0) return;
+            const data = loadCustomTargetPE();
+            if (!data[indexId]) data[indexId] = {};
+            data[indexId][tab] = v;
+            saveCustomTargetPE(data);
+            const index = indexData.find(i => i.id === indexId);
+            if (index) { updatePredictions(index); showDetail(indexId, currentTab); }
+        }
+        function clearCustomTargetPE(indexId) {
+            const data = loadCustomTargetPE();
+            delete data[indexId];
+            saveCustomTargetPE(data);
+            const index = indexData.find(i => i.id === indexId);
+            if (index) { updatePredictions(index); showDetail(indexId, currentTab); }
         }
 
         // 计算总收益率
@@ -804,32 +830,25 @@
             }
         ];
 
-        // 为每个指数计算预测数据（使用等雨来策略）
+        // 为每个指数计算情景模拟数据（狼叔口径，含7年核心周期；目标PE支持手动覆盖）
         function updatePredictions(index) {
             if (!index.currentPE || !index.targetPE || !index.roe || !index.dividendRate) {
                 index.predictions = null;
                 return;
             }
-            index.predictions = {
-                undervalued: {
-                    1: calculateDengyulaiReturn(index.currentPE, index.targetPE.undervalued, index.roe, index.dividendRate, 1),
-                    3: calculateDengyulaiReturn(index.currentPE, index.targetPE.undervalued, index.roe, index.dividendRate, 3),
-                    5: calculateDengyulaiReturn(index.currentPE, index.targetPE.undervalued, index.roe, index.dividendRate, 5),
-                    10: calculateDengyulaiReturn(index.currentPE, index.targetPE.undervalued, index.roe, index.dividendRate, 10)
-                },
-                fair: {
-                    1: calculateDengyulaiReturn(index.currentPE, index.targetPE.fair, index.roe, index.dividendRate, 1),
-                    3: calculateDengyulaiReturn(index.currentPE, index.targetPE.fair, index.roe, index.dividendRate, 3),
-                    5: calculateDengyulaiReturn(index.currentPE, index.targetPE.fair, index.roe, index.dividendRate, 5),
-                    10: calculateDengyulaiReturn(index.currentPE, index.targetPE.fair, index.roe, index.dividendRate, 10)
-                },
-                overvalued: {
-                    1: calculateDengyulaiReturn(index.currentPE, index.targetPE.overvalued, index.roe, index.dividendRate, 1),
-                    3: calculateDengyulaiReturn(index.currentPE, index.targetPE.overvalued, index.roe, index.dividendRate, 3),
-                    5: calculateDengyulaiReturn(index.currentPE, index.targetPE.overvalued, index.roe, index.dividendRate, 5),
-                    10: calculateDengyulaiReturn(index.currentPE, index.targetPE.overvalued, index.roe, index.dividendRate, 10)
-                }
+            const yearsList = [1, 3, 5, 7, 10];
+            const tp = {
+                undervalued: getEffectiveTargetPE(index, 'undervalued'),
+                fair: getEffectiveTargetPE(index, 'fair'),
+                overvalued: getEffectiveTargetPE(index, 'overvalued')
             };
+            index.predictions = {};
+            ['undervalued', 'fair', 'overvalued'].forEach(tab => {
+                index.predictions[tab] = {};
+                yearsList.forEach(y => {
+                    index.predictions[tab][y] = calculateDengyulaiReturn(index.currentPE, tp[tab], index.roe, index.dividendRate, y);
+                });
+            });
         }
         
         // 初始化所有指数的预测数据（数据加载前先尝试计算，加载后会重新计算）
@@ -858,7 +877,7 @@
                         <h1 class="text-4xl md:text-5xl font-bold mb-4">
                             <span class="gradient-text">指数基金投资辅助工具</span>
                         </h1>
-                        <p class="text-gray-400 text-lg mb-2">基于等雨来策略，预测指数基金未来收益</p>
+                        <p class="text-gray-400 text-lg mb-2">基于等雨来策略，模拟不同估值情景下的长期收益（非预测）</p>
                         <div class="text-sm text-gray-500">
                             📅 PE数据更新：${getLatestDataDate()} | PB/ROE/股息率更新：${indexConfigData ? indexConfigData.update_date : '默认值'}
                         </div>
@@ -948,16 +967,18 @@
             }
             const statusConfig = getStatusConfig(index.status || 'fair');
 
-            // 计算等雨来策略的收益分解
-            const years = 5;
-            const targetPE = index.targetPE ? index.targetPE[currentTab] : index.currentPE;
+            // 计算等雨来策略的收益分解（核心周期7年；目标PE支持手动覆盖）
+            const years = 7;
+            const targetPE = getEffectiveTargetPE(index, currentTab) || index.currentPE;
             const annualReturn = index.predictions ? (index.predictions[currentTab] ? index.predictions[currentTab][years] : null) : null;
-            
-            // 保留收益率
-            const retentionRate = index.dividendRate ? (1 - index.dividendRate) : 0;
+            const isCustomPE = (() => { const c = loadCustomTargetPE(); return !!(c[index.id] && c[index.id][currentTab] != null); })();
+
+            // 派息率（分红÷利润）= 股息率 × 当前PE；留存率 = 1 − 派息率
+            const payoutRatio = index.dividendRate ? Math.max(0, Math.min(1, index.dividendRate * index.currentPE)) : 0;
+            const retentionRate = 1 - payoutRatio;
             const retainedEarningsRate = index.roe ? (index.roe * retentionRate) : 0;
             const retainedEarningsPercent = (retainedEarningsRate * 100).toFixed(1);
-            
+
             // PE变化率
             const peChangeRate = targetPE ? Math.pow(targetPE / index.currentPE, 1 / years) - 1 : 0;
             const peChangePercent = (peChangeRate * 100).toFixed(1);
@@ -1069,27 +1090,69 @@
                         </div>
                     </div>
 
-                    <!-- Dengyulai Strategy Explanation -->
+                    <!-- Dengyulai Strategy Explanation: 条件假设表 -->
                     <div class="bg-slate-800/60 backdrop-blur border border-slate-700 rounded-2xl p-6 mb-8">
-                        <h2 class="text-xl font-bold text-white mb-4">🌧️ 等雨来策略年化收益率计算</h2>
+                        <h2 class="text-xl font-bold text-white mb-1">🧮 情景模拟测算（条件假设）</h2>
+                        <p class="text-xs text-amber-400/90 mb-4">⚠️ 这是"假设都成立"的测算，不是预测。请先看假设，再看数字。</p>
                         <div class="bg-slate-700/50 rounded-xl p-4 mb-4">
-                            <div class="text-lg font-mono text-center text-blue-300 mb-4">
-                                年化收益率 = (期末市值 / 初始市值)^(1/年数) - 1
+                            <div class="text-sm font-mono text-center text-blue-300 mb-4 leading-relaxed">
+                                年化收益 = [ (目标PE ÷ 当前PE) × (1 + ROE×(1−派息率))<sup>年数</sup> ]<sup>1/年数</sup> − 1
                             </div>
                             <div class="text-sm text-gray-300 space-y-2">
-                                <p><strong>当前场景：${currentTab === 'undervalued' ? '乐观（PE回到高估区间）' : currentTab === 'fair' ? '中性（PE回到合理区间）' : '悲观（PE回到低估区间）'}</strong></p>
-                                <p>• 保留收益增长（ROE×留存率）：${retainedEarningsPercent}%/年</p>
-                                <p>• PE变化：${index.currentPE} → ${targetPE}（${peChangePercent}%/年）</p>
-                                <p class="font-bold text-green-400 mt-2">合计年化收益：${totalPercent}%</p>
-                                <p class="text-xs text-gray-500 mt-1">说明：市值 = PE × (净资产 × ROE)，保留收益使净资产增长</p>
+                                <p><strong>当前情景：${currentTab === 'undervalued' ? '乐观（PE回到高估区间）' : currentTab === 'fair' ? '中性（PE回到合理区间）' : '悲观（PE回到低估区间）'}</strong></p>
+                                <p>• <span class="text-cyan-300">假设1｜派息率</span> = 股息率×PE = ${(index.dividendRate * 100).toFixed(2)}% × ${index.currentPE.toFixed(2)} = <strong class="text-white">${(payoutRatio * 100).toFixed(1)}%</strong>（分红占利润比例）</p>
+                                <p>• <span class="text-cyan-300">假设2｜留存盈利增长</span> = ROE×(1−派息率) = ${(index.roe * 100).toFixed(2)}%×${(retentionRate * 100).toFixed(1)}% = <strong class="text-white">${retainedEarningsPercent}%/年</strong>（假设未来维持不变）</p>
+                                <p>• <span class="text-cyan-300">假设3｜估值回归</span>：PE ${index.currentPE.toFixed(2)} → ${targetPE.toFixed(2)}（${peChangePercent > 0 ? '+' : ''}${peChangePercent}%/年），${isCustomPE ? '<span class="text-amber-400">(手动设定)</span>' : '(近10年分位值)'}</p>
+                                <p class="font-bold text-green-400 mt-2 pt-2 border-t border-slate-600">7年年化测算：<span class="text-lg">${totalPercent}%</span>（核心周期）</p>
+                                <p class="text-xs text-gray-500 mt-2 leading-relaxed">
+                                    隐含前提：未来7年 ROE 和派息率维持当前水平、PE 回归到设定值。三者任一变化都会让结果明显偏离。
+                                </p>
                             </div>
+                        </div>
+                        <!-- 历史回测成绩单（简短说明） -->
+                        <div class="p-3 bg-amber-900/25 border border-amber-700/40 rounded-xl">
+                            <p class="text-xs text-amber-300/90 leading-relaxed">
+                                📉 <strong>模型成绩单：</strong>用 2021-11-30 的数据代入本模型，测算之后 5 年年化，结果 4 个指数<strong>全部高估</strong>——沪深300 高估 6.3pp、上证50 高估 3.6pp、中证白酒 高估 17.9pp、创业板指 高估 16.7pp。原因：估值中枢会下移、ROE 难长期维持。请把下面的数字当作"情景参考"，而非收益承诺。
+                            </p>
                         </div>
                     </div>
 
                     <!-- Prediction Tabs -->
                     <div class="bg-slate-800/60 backdrop-blur border border-slate-700 rounded-2xl p-6 mb-8">
-                        <h2 class="text-xl font-bold text-white mb-4">未来收益预测</h2>
-                        
+                        <h2 class="text-xl font-bold text-white mb-1">📊 情景模拟测算表</h2>
+                        <p class="text-xs text-gray-400 mb-4">基于当前假设推算，非预测、不构成投资建议</p>
+
+                        <!-- 目标PE 手动设定 -->
+                        <div class="mb-5 p-4 bg-slate-700/40 rounded-xl border border-slate-600/50">
+                            <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+                                <div class="text-sm text-gray-300">
+                                    🎯 <strong>目标PE设定</strong> <span class="text-xs text-gray-500">（可自己填，改动后下方数字实时重算；留空恢复自动值）</span>
+                                </div>
+                                <button onclick="clearCustomTargetPE('${indexId}')" class="text-xs px-3 py-1 rounded-lg bg-slate-600 hover:bg-slate-500 text-gray-200 transition-colors">
+                                    ↺ 恢复自动
+                                </button>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                ${['undervalued', 'fair', 'overvalued'].map(tab => {
+                                    const cfg = getPredictionTabConfig(tab);
+                                    const auto = index.targetPE ? index.targetPE[tab] : null;
+                                    const custom = (() => { const c = loadCustomTargetPE(); return c[index.id] && c[index.id][tab] != null ? c[index.id][tab] : null; })();
+                                    return `
+                                        <label class="block">
+                                            <span class="text-xs ${cfg.class} mb-1 block" style="color:${cfg.color}">${cfg.emoji} ${cfg.text} ${cfg.desc}</span>
+                                            <div class="flex items-center gap-2">
+                                                <input type="number" step="0.1" min="0.1" value="${custom != null ? custom : (auto != null ? auto.toFixed(2) : '')}"
+                                                       placeholder="自动"
+                                                       onchange="setCustomTargetPE('${indexId}', '${tab}', this.value)"
+                                                       class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-600 text-white focus:border-blue-500 focus:outline-none">
+                                                <span class="text-xs text-gray-500 whitespace-nowrap">自动 ${auto != null ? auto.toFixed(1) : '--'}</span>
+                                            </div>
+                                        </label>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+
                         <!-- Tab Buttons -->
                         <div class="flex gap-2 mb-6 flex-wrap">
                             ${['undervalued', 'fair', 'overvalued'].map(tab => {
@@ -1116,16 +1179,17 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    ${[1, 3, 5, 10].map(years => {
+                                    ${[1, 3, 5, 7, 10].map(years => {
                                         const ar = index.predictions && index.predictions[currentTab] ? index.predictions[currentTab][years] : null;
                                         if (ar == null) return `<tr class="border-b border-slate-700/50"><td class="py-4 font-medium text-white">${years}年</td><td class="py-4 text-gray-500">--</td><td class="py-4 text-gray-500">--</td><td class="py-4 text-gray-500">--</td></tr>`;
                                         const annualReturn = ar;
                                         const totalReturn = calculateTotalReturn(annualReturn, years);
                                         const finalAmount = calculateFinalAmount(100000, annualReturn, years);
                                         const profit = finalAmount - 100000;
+                                        const isCore = years === 7;
                                         return `
-                                            <tr class="border-b border-slate-700/50">
-                                                <td class="py-4 font-medium text-white">${years}年</td>
+                                            <tr class="border-b border-slate-700/50 ${isCore ? 'bg-blue-500/10' : ''}">
+                                                <td class="py-4 font-medium ${isCore ? 'text-blue-300' : 'text-white'}">${years}年${isCore ? ' <span class="text-xs text-blue-400">核心</span>' : ''}</td>
                                                 <td class="py-4 font-bold ${getReturnColor(annualReturn)}">${annualReturn.toFixed(1)}%</td>
                                                 <td class="py-4 font-bold ${getReturnColor(totalReturn, 'total')}">${totalReturn.toFixed(1)}%</td>
                                                 <td class="py-4 font-medium ${profit > 0 ? 'text-green-400' : 'text-red-400'}">¥${(finalAmount / 10000).toFixed(2)}万</td>
@@ -1137,11 +1201,12 @@
                         </div>
 
                         <div class="mt-6 p-4 bg-slate-700/50 rounded-xl">
-                            <div class="text-gray-300 text-sm">
-                                💰 <strong>预测说明：</strong>
-                                ${currentTab === 'undervalued' ? '🚀 乐观情景：假设估值从当前水平上升到历史高估区间（PE 70%分位），基于等雨来策略计算收益。' :
-                                  currentTab === 'fair' ? '🟡 中性情景：假设估值保持不变，仅靠ROE复利增长和股息率贡献收益，正常定投（1倍金额）。' :
-                                  '🌧️ 悲观情景：假设估值从当前水平下降到历史低估区间（PE 30%分位），PE压缩对收益产生负面影响。'}
+                            <div class="text-gray-300 text-sm space-y-1">
+                                <div>💰 <strong>情景说明：</strong>
+                                ${currentTab === 'undervalued' ? '🚀 乐观：假设PE升到高估值区间（默认70%分位，可手动改）。' :
+                                  currentTab === 'fair' ? '🟡 中性：假设PE回到历史中位（默认50%分位，可手动改）。' :
+                                  '🌧️ 悲观：假设PE降到低估区间（默认30%分位，可手动改）。'}</div>
+                                <div class="text-xs text-gray-500">各情景均假设 ROE 与派息率未来维持当前水平、PE 到达设定值——历史上这些假设常常落空，数字仅供参考。</div>
                             </div>
                         </div>
                     </div>
@@ -1158,16 +1223,17 @@
                     <div class="bg-amber-900/30 border border-amber-700/50 rounded-2xl p-6">
                         <h3 class="text-amber-400 font-bold mb-3">📌 重要说明</h3>
                         <ul class="text-gray-300 text-sm space-y-2">
-                            <li>• <strong>等雨来策略</strong>：根据ROE、分红率、PE值计算市值变化，得出年化收益率</li>
-                            <li>• <strong>市值计算</strong>：市值 = PE × (净资产 × ROE)，净资产通过保留收益（ROE×留存率）复利增长</li>
+                            <li>• <strong>情景模拟（非预测）</strong>：年化收益 = [(目标PE÷当前PE) × (1 + ROE×(1−派息率))<sup>年数</sup>]<sup>1/年数</sup> − 1，核心周期 7 年（狼叔口径）</li>
+                            <li>• <strong>派息率口径</strong>：派息率 = 股息率 × 当前PE（分红÷利润，数学恒等式），不是股息率；留存率 = 1 − 派息率</li>
                             <li>• <strong>年化收益率</strong>：(期末市值/初始市值)^(1/年数) - 1</li>
+                            <li class="text-amber-300/90">• <strong>模型局限</strong>：2021-11 代入本模型回测未来5年，4个指数全部高估（+3.6~17.9pp）。估值中枢下移、ROE难维持是主因。目标PE可手动调整，请结合自己的判断使用。</li>
                             <li>• <strong>历史PE走势</strong>：全部指数均来自<strong>中证指数官网（csindex.com.cn）</strong>真实日度数据，最早可追溯至2011年，覆盖所有10个指数（含行业指数如中证消费、中证银行、中证医疗、中证白酒），与雪球估值数据来源一致。</li>
                             <li>• <strong>数据质量说明</strong>：中证白酒等部分行业指数原始数据包含插值点，系统已自动检测并应用相应处理（过滤周末/降频显示/平滑曲线），以提供更真实的估值走势参考。</li>
                             <li>• <strong>PE分位数</strong>：基于各指数<strong>近10年</strong>日度数据滚动计算（历史不足10年的用全部数据），每年自动向前滚动；收益预测的乐观/中性/悲观目标PE也基于近10年分位线</li>
-                            <li>• <strong>收益预测场景</strong>：乐观 = PE回到历史70%分位（高估区间）；中性 = PE回到历史50%分位（合理区间）；悲观 = PE回到历史30%分位（低估区间）</li>
+                            <li>• <strong>情景设定</strong>：乐观 = PE回到70%分位；中性 = 50%分位；悲观 = 30%分位。三档目标PE均可在详情页手动修改（存本机浏览器），"恢复自动"还原为分位值</li>
                             <li>• <strong>ROE / 股息率</strong>：参考中证指数官网及蛋卷基金数据，每周更新一次</li>
-                            <li>• 预测基于等雨来策略模型，不构成投资建议</li>
-                            <li>• 实际收益可能因市场波动、宏观经济、政策变化等因素偏离预测</li>
+                            <li>• 本测算基于等雨来策略的条件假设，<strong>不是预测、不构成投资建议</strong></li>
+                            <li>• 实际收益可能因估值中枢下移、ROE变化、市场波动等因素严重偏离测算，投资需分散、谨慎</li>
                             <li>• 投资有风险，入市需谨慎，建议根据个人风险承受能力做出投资决策</li>
                         </ul>
                     </div>
@@ -2202,25 +2268,25 @@
                 new Chart(returnCtx.getContext('2d'), {
                     type: 'line',
                     data: {
-                        labels: ['1年', '3年', '5年', '10年'],
+                        labels: ['1年', '3年', '5年', '7年', '10年'],
                         datasets: [
                             {
                                 label: '乐观（PE回高估区间）',
-                                data: [1, 3, 5, 10].map(y => index.predictions.undervalued ? index.predictions.undervalued[y] : null),
+                                data: [1, 3, 5, 7, 10].map(y => index.predictions.undervalued ? index.predictions.undervalued[y] : null),
                                 borderColor: '#10b981',
                                 backgroundColor: 'rgba(16, 185, 129, 0.1)',
                                 tension: 0.4
                             },
                             {
                                 label: '中性（PE回合理区间）',
-                                data: [1, 3, 5, 10].map(y => index.predictions.fair ? index.predictions.fair[y] : null),
+                                data: [1, 3, 5, 7, 10].map(y => index.predictions.fair ? index.predictions.fair[y] : null),
                                 borderColor: '#f59e0b',
                                 backgroundColor: 'rgba(245, 158, 11, 0.1)',
                                 tension: 0.4
                             },
                             {
                                 label: '悲观（PE回低估区间）',
-                                data: [1, 3, 5, 10].map(y => index.predictions.overvalued ? index.predictions.overvalued[y] : null),
+                                data: [1, 3, 5, 7, 10].map(y => index.predictions.overvalued ? index.predictions.overvalued[y] : null),
                                 borderColor: '#6b7280',
                                 backgroundColor: 'rgba(107, 114, 128, 0.1)',
                                 tension: 0.4
