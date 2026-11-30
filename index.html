@@ -1057,27 +1057,27 @@
                                 </button>
                             </div>
                         </div>
-                        <div class="h-80" style="position: relative;">
+                            <div class="h-80" style="position: relative;">
                             <canvas id="historyChart"></canvas>
-                            <div id="latestPELabel" style="display:none; position:absolute; top:8px; left:8px; background:rgba(249,115,22,0.18); border:1px solid #f97316; border-radius:6px; padding:4px 12px; text-align:center; pointer-events:none; z-index:10;">
+                            <div id="latestPELabel" style="display:none; position:absolute; top:8px; right:8px; background:rgba(249,115,22,0.18); border:1px solid #f97316; border-radius:6px; padding:4px 12px; text-align:center; pointer-events:none; z-index:10;">
                                 <div style="font-size:14px; font-weight:bold; color:#f97316;" id="latestPEValue"></div>
                                 <div style="font-size:11px; color:#9ca3af;" id="latestPEDate"></div>
                             </div>
                         </div>
                         <div class="mt-4 p-4 bg-slate-700/50 rounded-xl text-sm">
-                            <div class="text-gray-300 mb-2">📌 <strong>参考线说明：</strong></div>
+                            <div class="text-gray-300 mb-2">📌 <strong>参考线说明（均为近10年分位，与卡片状态、情景测算同口径）：</strong></div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
                                 <div class="flex items-center gap-2">
                                     <span class="w-16 h-0.5" style="border: 1px dashed #22c55e;"></span>
-                                    <span class="text-green-400">PE 30%分位 - 低估区间</span>
+                                    <span class="text-green-400">PE 30%分位（近10年） - 低估区间</span>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <span class="w-16 h-0.5" style="border: 1px dashed #8b5cf6;"></span>
-                                    <span class="text-purple-400">PE 中位值(50%) - 合理区间</span>
+                                    <span class="text-purple-400">PE 中位值(50%，近10年) - 合理区间</span>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <span class="w-16 h-0.5" style="border: 1px dashed #ef4444;"></span>
-                                    <span class="text-red-400">PE 70%分位 - 高估区间</span>
+                                    <span class="text-red-400">PE 70%分位（近10年） - 高估区间</span>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <span class="w-16 h-0.5" style="border: 1px solid #f97316;"></span>
@@ -1275,18 +1275,21 @@
                     return;
                 }
 
-                // 计算PE分位值（基于真实完整数据）
+                // 分位线统一用近10年口径（与卡片状态、详情页、情景测算一致）
+                // 直接复用加载阶段算好的 index.targetPE，两处不再各自计算
+                // 映射：overvalued=30%分位、fair=50%分位、undervalued=70%分位
                 function calculatePercentile(data, percentile) {
                     const sorted = [...data].sort((a, b) => a - b);
-                    const idx = Math.floor(data.length * percentile / 100);
+                    const idx = Math.min(Math.floor(data.length * percentile / 100), sorted.length - 1);
                     return sorted[idx];
                 }
-                // 优先使用真实完整历史数据计算分位数
-                const fullData = (index.realPEHistory && index.realPEHistory.length > 0)
-                    ? index.realPEHistory : displayPE;
-                const pe30 = calculatePercentile(fullData, 30);
-                const pe50 = calculatePercentile(fullData, 50);
-                const pe70 = calculatePercentile(fullData, 70);
+                const hasTargetPE = index.targetPE &&
+                    index.targetPE.overvalued != null &&
+                    index.targetPE.fair != null &&
+                    index.targetPE.undervalued != null;
+                const pe30 = hasTargetPE ? index.targetPE.overvalued : calculatePercentile(displayPE, 30);
+                const pe50 = hasTargetPE ? index.targetPE.fair : calculatePercentile(displayPE, 50);
+                const pe70 = hasTargetPE ? index.targetPE.undervalued : calculatePercentile(displayPE, 70);
 
                 new Chart(ctx.getContext('2d'), {
                     type: 'line',
@@ -2114,14 +2117,18 @@
                         }
 
                 // 计算PE的分位数
-                // 【重要】基于完整的历史数据计算分位线，而不是筛选后的数据
-                // 这样分位线在切换时间范围时保持不变，代表绝对的历史分位水平
-                const fullPEData = (index.realPEHistory && index.realPEHistory.length > 0)
-                    ? index.realPEHistory : dailyPE;
-                const pe30 = calculatePercentile(fullPEData, 30);
-                const pe50 = calculatePercentile(fullPEData, 50);
-                const pe70 = calculatePercentile(fullPEData, 70);
-                console.log(`分位线（基于全历史${fullPEData.length}条数据）: 30%=${pe30.toFixed(2)}, 50%=${pe50.toFixed(2)}, 70%=${pe70.toFixed(2)}`);
+                // 【重要】统一使用近10年口径，与首页卡片状态、情景测算完全一致
+                // 直接复用加载阶段算好的 index.targetPE，避免两处算法各自漂移
+                // 映射：overvalued=30%分位、fair=50%分位、undervalued=70%分位
+                // 分位线基于完整近10年窗口，不随"近3年/近5年/近10年"切换而变
+                const hasTargetPE = index.targetPE &&
+                    index.targetPE.overvalued != null &&
+                    index.targetPE.fair != null &&
+                    index.targetPE.undervalued != null;
+                const pe30 = hasTargetPE ? index.targetPE.overvalued : calculatePercentile(dailyPE, 30);
+                const pe50 = hasTargetPE ? index.targetPE.fair : calculatePercentile(dailyPE, 50);
+                const pe70 = hasTargetPE ? index.targetPE.undervalued : calculatePercentile(dailyPE, 70);
+                console.log(`分位线（近10年 ${index.pePercentileYears || '?'} 个交易日${hasTargetPE ? '' : '，回退当前窗口'}）: 30%=${pe30.toFixed(2)}, 50%=${pe50.toFixed(2)}, 70%=${pe70.toFixed(2)}`);
 
                 // 销毁旧图表实例
                 if (historyChartInstance) {
