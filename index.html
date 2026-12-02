@@ -125,9 +125,24 @@
             margin-bottom: 1rem;
             border-bottom: 1px solid rgba(148, 163, 184, 0.1);
         }
+
+        /* ===== 悼念巴菲特先生：全站灰白 + 致敬横幅 ===== */
+        /* 灰度滤镜作用于根元素，连带 Chart.js 画布一并去色；日后恢复只需删掉这两段 */
+        html { filter: grayscale(1); }
+        #memorial-banner {
+            background: #e5e7eb;
+            color: #374151;
+            text-align: center;
+            padding: 14px 16px;
+            font-size: 17px;
+            letter-spacing: 0.12em;
+            border-bottom: 1px solid #9ca3af;
+            font-family: Georgia, 'Songti SC', 'SimSun', serif;
+        }
     </style>
 </head>
 <body class="text-gray-100">
+    <div id="memorial-banner">致敬巴菲特先生。</div>
     <div id="app"></div>
 
     <script>
