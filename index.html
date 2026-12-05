@@ -132,6 +132,74 @@
     <div id="app"></div>
 
     <script>
+        // ===== 详情页大图专用局部插件 =====
+        // 背景分色：按 30%/70% 分位线划三档（低估绿 / 合理橙 / 高估红），与卡片状态、情景测算同口径
+        const zoneBackgroundPlugin = {
+            id: 'zoneBackground',
+            beforeDatasetsDraw(chart, args, opts) {
+                if (!opts || !opts.enabled || opts.pe30 == null || opts.pe70 == null) return;
+                const { ctx, chartArea, scales } = chart;
+                if (!chartArea || !scales || !scales.y) return;
+                const yTop = chartArea.top, yBottom = chartArea.bottom;
+                // y 轴像素方向：PE 越大像素 y 越小。pe70(高估线)在上，pe30(低估线)在下
+                let yHigh = scales.y.getPixelForValue(opts.pe70);
+                let yLow = scales.y.getPixelForValue(opts.pe30);
+                yHigh = Math.max(yTop, Math.min(yBottom, yHigh));
+                yLow = Math.max(yTop, Math.min(yBottom, yLow));
+                const left = chartArea.left, width = chartArea.right - left;
+                ctx.save();
+                if (yHigh > yTop) {
+                    ctx.fillStyle = 'rgba(239,68,68,0.10)';
+                    ctx.fillRect(left, yTop, width, yHigh - yTop);
+                }
+                if (yLow > yHigh) {
+                    ctx.fillStyle = 'rgba(249,115,22,0.09)';
+                    ctx.fillRect(left, yHigh, width, yLow - yHigh);
+                }
+                if (yBottom > yLow) {
+                    ctx.fillStyle = 'rgba(34,197,94,0.10)';
+                    ctx.fillRect(left, yLow, width, yBottom - yLow);
+                }
+                ctx.restore();
+            }
+        };
+
+        // 十字线：跟随当前激活数据点，画垂直+水平虚线
+        const crosshairPlugin = {
+            id: 'crosshair',
+            afterDatasetsDraw(chart, args, opts) {
+                if (!opts || !opts.enabled) return;
+                const active = chart.tooltip && chart.tooltip.getActiveElements ? chart.tooltip.getActiveElements() : [];
+                if (!active.length) return;
+                const { ctx, chartArea } = chart;
+                const el = active[0].element;
+                if (!el || !chartArea) return;
+                ctx.save();
+                ctx.strokeStyle = 'rgba(249,115,22,0.55)';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.moveTo(el.x, chartArea.top);
+                ctx.lineTo(el.x, chartArea.bottom);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(chartArea.left, el.y);
+                ctx.lineTo(chartArea.right, el.y);
+                ctx.stroke();
+                ctx.restore();
+            }
+        };
+
+        // 计算某个 PE 值在近10年历史序列中的分位（rank/total*100，与首页卡片同口径）
+        function computePEPercentile(peValue, peArray) {
+            if (!peArray || !peArray.length) return null;
+            let rank = 0;
+            for (let i = 0; i < peArray.length; i++) {
+                if (peArray[i] <= peValue) rank++;
+            }
+            return rank / peArray.length * 100;
+        }
+
         // Tooltip 智能避让（Chart.js v4 官方 external 方式）
         // 说明：v4 的 tooltip.position 只接受 'average'/'nearest' 字符串，传自定义函数会报错导致气泡消失。
         // 因此改用 external 回调自己画 HTML 气泡：默认在鼠标右侧，右边放不下自动翻到左侧，始终不遮挡数据点。
@@ -164,6 +232,17 @@
                     if (line) parts.push('<div style="color:#d97706;font-weight:bold;font-size:' + bodySize + 'px">' + esc(line) + '</div>');
                 });
             });
+            // 详情页大图：增加悬停点在近10年历史序列中的分位
+            const meta = chart.$dylMeta;
+            if (meta && meta.peWindow && meta.peWindow.length) {
+                const pePoint = (tooltip.dataPoints || []).find(d => d.datasetIndex === 0);
+                if (pePoint && pePoint.parsed && pePoint.parsed.y != null) {
+                    const pct = computePEPercentile(pePoint.parsed.y, meta.peWindow);
+                    if (pct != null) {
+                        parts.push('<div style="color:#0c4a6e;font-weight:bold;font-size:' + bodySize + 'px">近10年分位 ' + pct.toFixed(2) + '%</div>');
+                    }
+                }
+            }
             (tooltip.afterBody || []).forEach(line => {
                 if (line) parts.push('<div style="color:#d97706;font-size:' + bodySize + 'px">' + esc(line) + '</div>');
             });
@@ -667,6 +746,8 @@
                         }
                         // 记录实际取值年限
                         index.pePercentileYears = peForCalc.length;
+                        // 保存近10年窗口数组，供详情页气泡计算悬停点的历史分位
+                        index.peWindow10Y = peForCalc;
 
                         const sorted = [...peForCalc].sort((a, b) => a - b);
                         // PE分位数
@@ -2214,6 +2295,7 @@
 
                 historyChartInstance = new Chart(historyCtx.getContext('2d'), {
                     type: 'line',
+                    plugins: [zoneBackgroundPlugin, crosshairPlugin],
                     data: {
                         labels: labels,
                         datasets: [{
@@ -2269,6 +2351,10 @@
                             legend: {
                                 display: false
                             },
+                            // 估值三档背景色带（低估绿/合理橙/高估红，30%/70%分位线为界）
+                            zoneBackground: { enabled: true, pe30: pe30, pe70: pe70 },
+                            // 跟随鼠标的十字线
+                            crosshair: { enabled: true },
                             tooltip: {
                                 enabled: false,
                                 position: 'nearest',
@@ -2331,6 +2417,10 @@
                         }
                     }
                 });
+                // 供 tooltip 气泡计算悬停点近10年分位（仅详情页大图挂载）
+                historyChartInstance.$dylMeta = {
+                    peWindow: (index.peWindow10Y && index.peWindow10Y.length) ? index.peWindow10Y : dailyPE
+                };
             }
 
             // 收益对比图表
