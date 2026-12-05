@@ -1438,6 +1438,7 @@
 
                 new Chart(ctx.getContext('2d'), {
                     type: 'line',
+                    plugins: [zoneBackgroundPlugin],
                     data: {
                         labels: displayLabels,
                         datasets: [
@@ -1488,6 +1489,8 @@
                             legend: {
                                 display: false
                             },
+                            // 迷你图三档背景色（低估绿/合理黄橙/高估红），与大图同口径
+                            zoneBackground: { enabled: true, pe30: pe30, pe70: pe70 },
                             tooltip: {
                                 enabled: false,
                                 position: 'nearest',
