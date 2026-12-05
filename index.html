@@ -132,6 +132,30 @@
     <div id="app"></div>
 
     <script>
+        // Tooltip 智能避让：气泡显示在鼠标一侧，靠近右边缘时自动翻到左侧，
+        // 保证任何时候都能看到鼠标当前所在的数据点。
+        // 用法：position: tooltipAutoAvoid，并配合 xAlign/yAlign: 'center'
+        function tooltipAutoAvoid(chartElements, event) {
+            const chart = this.chart;
+            if (!chart || !chart.chartArea) return { x: 0, y: 0 };
+            const area = chart.chartArea;
+            const el = chartElements && chartElements.length ? chartElements[0].element : null;
+            const ptX = el ? el.x : (event ? event.x : area.right);
+            const ptY = el ? el.y : (event ? event.y : (area.top + area.bottom) / 2);
+            const mouseX = event ? event.x : ptX;
+            const w = (this.width || 120) + 10;
+            const h = (this.height || 70) + 10;
+            const gap = 14;
+            // 水平：默认放鼠标右侧；右侧放不下则翻到左侧
+            let cx = mouseX + gap + w / 2;
+            if (cx + w / 2 > area.right - 2) cx = mouseX - gap - w / 2;
+            cx = Math.max(area.left + w / 2 + 2, Math.min(area.right - w / 2 - 2, cx));
+            // 垂直：跟随数据点高度，限制在图表区域内
+            let cy = ptY;
+            cy = Math.max(area.top + h / 2 + 2, Math.min(area.bottom - h / 2 - 2, cy));
+            return { x: cx, y: cy };
+        }
+
         // 等雨来策略「情景模拟」年化收益率计算（狼叔口径）
         // ⚠️ 这是条件假设下的模拟测算，不是预测、更不是承诺收益：
         //   总收益倍数 = (目标PE ÷ 当前PE) × (1 + ROE × (1 − 派息率))^年数
@@ -1049,7 +1073,7 @@
                                 💡 <strong>投资建议：</strong>
                                 ${index.status === 'undervalued' ? '当前估值处于历史低位，适合加大定投（2倍金额）或分批建仓，长期持有。' :
                                   index.status === 'fair' ? '当前估值合理，建议正常定投（1倍金额），坚持长期投资。' :
-                                  '当前估值偏高，建议减少定投（0.5倍）或暂停观望，等待更好的买入时机。'}
+                                  '当前估值偏高，建议暂停投入或卖出。'}
                             </div>
                         </div>
                     </div>
@@ -1368,8 +1392,8 @@
                             },
                             tooltip: {
                                 enabled: true,
-                                position: 'nearest',
-                                xAlign: 'left',
+                                position: tooltipAutoAvoid,
+                                xAlign: 'center',
                                 yAlign: 'center',
                                 backgroundColor: 'rgba(254, 243, 199, 0.95)',
                                 titleColor: '#92400e',
@@ -2219,8 +2243,8 @@
                             },
                             tooltip: {
                                 enabled: true,
-                                position: 'nearest',
-                                xAlign: 'left',
+                                position: tooltipAutoAvoid,
+                                xAlign: 'center',
                                 yAlign: 'center',
                                 backgroundColor: 'rgba(254, 243, 199, 0.95)',
                                 titleColor: '#92400e',
