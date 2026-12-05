@@ -132,28 +132,57 @@
     <div id="app"></div>
 
     <script>
-        // Tooltip 智能避让：气泡显示在鼠标一侧，靠近右边缘时自动翻到左侧，
-        // 保证任何时候都能看到鼠标当前所在的数据点。
-        // 用法：position: tooltipAutoAvoid，并配合 xAlign/yAlign: 'center'
-        function tooltipAutoAvoid(chartElements, event) {
-            const chart = this.chart;
-            if (!chart || !chart.chartArea) return { x: 0, y: 0 };
-            const area = chart.chartArea;
-            const el = chartElements && chartElements.length ? chartElements[0].element : null;
-            const ptX = el ? el.x : (event ? event.x : area.right);
-            const ptY = el ? el.y : (event ? event.y : (area.top + area.bottom) / 2);
-            const mouseX = event ? event.x : ptX;
-            const w = (this.width || 120) + 10;
-            const h = (this.height || 70) + 10;
-            const gap = 14;
-            // 水平：默认放鼠标右侧；右侧放不下则翻到左侧
-            let cx = mouseX + gap + w / 2;
-            if (cx + w / 2 > area.right - 2) cx = mouseX - gap - w / 2;
-            cx = Math.max(area.left + w / 2 + 2, Math.min(area.right - w / 2 - 2, cx));
-            // 垂直：跟随数据点高度，限制在图表区域内
-            let cy = ptY;
-            cy = Math.max(area.top + h / 2 + 2, Math.min(area.bottom - h / 2 - 2, cy));
-            return { x: cx, y: cy };
+        // Tooltip 智能避让（Chart.js v4 官方 external 方式）
+        // 说明：v4 的 tooltip.position 只接受 'average'/'nearest' 字符串，传自定义函数会报错导致气泡消失。
+        // 因此改用 external 回调自己画 HTML 气泡：默认在鼠标右侧，右边放不下自动翻到左侧，始终不遮挡数据点。
+        function tooltipAutoAvoid(context) {
+            const { chart, tooltip } = context;
+            let el = document.getElementById('chart-external-tooltip');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'chart-external-tooltip';
+                el.style.cssText = 'position:fixed;pointer-events:none;z-index:9999;display:none;' +
+                    'background:rgba(254,243,199,0.97);border:1px solid #fbbf24;border-radius:6px;' +
+                    'box-shadow:0 4px 12px rgba(0,0,0,0.3);white-space:nowrap;';
+                document.body.appendChild(el);
+            }
+            if (tooltip.opacity === 0 || !tooltip.dataPoints || !tooltip.dataPoints.length) {
+                el.style.display = 'none';
+                return;
+            }
+            const opts = chart.options.plugins.tooltip;
+            const titleSize = (opts.titleFont && opts.titleFont.size) || 12;
+            const bodySize = (opts.bodyFont && opts.bodyFont.size) || 13;
+            const pad = opts.padding || 10;
+            const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+            const parts = [];
+            (tooltip.title || []).forEach(line => {
+                if (line) parts.push('<div style="color:#92400e;font-weight:bold;font-size:' + titleSize + 'px">' + esc(line) + '</div>');
+            });
+            (tooltip.body || []).forEach(item => {
+                (item.lines || []).forEach(line => {
+                    if (line) parts.push('<div style="color:#d97706;font-weight:bold;font-size:' + bodySize + 'px">' + esc(line) + '</div>');
+                });
+            });
+            (tooltip.afterBody || []).forEach(line => {
+                if (line) parts.push('<div style="color:#d97706;font-size:' + bodySize + 'px">' + esc(line) + '</div>');
+            });
+            el.innerHTML = parts.join('');
+            el.style.padding = pad + 'px';
+            el.style.display = 'block';
+
+            // 锚点 = 鼠标当前指向的数据点（canvas 内坐标 → 视口坐标）
+            const rect = chart.canvas.getBoundingClientRect();
+            const anchorX = rect.left + tooltip.caretX;
+            const anchorY = rect.top + tooltip.caretY;
+            const tw = el.offsetWidth, th = el.offsetHeight, gap = 14;
+            let left = anchorX + gap;
+            if (left + tw > window.innerWidth - 8) left = anchorX - gap - tw;
+            left = Math.max(8, Math.min(window.innerWidth - tw - 8, left));
+            let top = anchorY - th / 2;
+            top = Math.max(8, Math.min(window.innerHeight - th - 8, top));
+            el.style.left = left + 'px';
+            el.style.top = top + 'px';
         }
 
         // 等雨来策略「情景模拟」年化收益率计算（狼叔口径）
@@ -1391,10 +1420,9 @@
                                 display: false
                             },
                             tooltip: {
-                                enabled: true,
-                                position: tooltipAutoAvoid,
-                                xAlign: 'center',
-                                yAlign: 'center',
+                                enabled: false,
+                                position: 'nearest',
+                                external: tooltipAutoAvoid,
                                 backgroundColor: 'rgba(254, 243, 199, 0.95)',
                                 titleColor: '#92400e',
                                 bodyColor: '#d97706',
@@ -2242,10 +2270,9 @@
                                 display: false
                             },
                             tooltip: {
-                                enabled: true,
-                                position: tooltipAutoAvoid,
-                                xAlign: 'center',
-                                yAlign: 'center',
+                                enabled: false,
+                                position: 'nearest',
+                                external: tooltipAutoAvoid,
                                 backgroundColor: 'rgba(254, 243, 199, 0.95)',
                                 titleColor: '#92400e',
                                 bodyColor: '#d97706',
