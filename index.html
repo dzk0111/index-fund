@@ -149,15 +149,18 @@
                 const left = chartArea.left, width = chartArea.right - left;
                 ctx.save();
                 if (yHigh > yTop) {
-                    ctx.fillStyle = 'rgba(239,68,68,0.10)';
+                    // 高估区：较深的红
+                    ctx.fillStyle = 'rgba(220,38,38,0.22)';
                     ctx.fillRect(left, yTop, width, yHigh - yTop);
                 }
                 if (yLow > yHigh) {
-                    ctx.fillStyle = 'rgba(249,115,22,0.09)';
+                    // 合理区：黄橙，与红明显区分
+                    ctx.fillStyle = 'rgba(234,179,8,0.14)';
                     ctx.fillRect(left, yHigh, width, yLow - yHigh);
                 }
                 if (yBottom > yLow) {
-                    ctx.fillStyle = 'rgba(34,197,94,0.10)';
+                    // 低估区：绿
+                    ctx.fillStyle = 'rgba(34,197,94,0.16)';
                     ctx.fillRect(left, yLow, width, yBottom - yLow);
                 }
                 ctx.restore();
@@ -1219,10 +1222,6 @@
                                     <span class="text-green-400">PE 30%分位（近10年） - 低估区间</span>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <span class="w-16 h-0.5" style="border: 1px dashed #8b5cf6;"></span>
-                                    <span class="text-purple-400">PE 中位值(50%，近10年) - 合理区间</span>
-                                </div>
-                                <div class="flex items-center gap-2">
                                     <span class="w-16 h-0.5" style="border: 1px dashed #ef4444;"></span>
                                     <span class="text-red-400">PE 70%分位（近10年） - 高估区间</span>
                                 </div>
@@ -1435,7 +1434,6 @@
                     index.targetPE.fair != null &&
                     index.targetPE.undervalued != null;
                 const pe30 = hasTargetPE ? index.targetPE.overvalued : calculatePercentile(displayPE, 30);
-                const pe50 = hasTargetPE ? index.targetPE.fair : calculatePercentile(displayPE, 50);
                 const pe70 = hasTargetPE ? index.targetPE.undervalued : calculatePercentile(displayPE, 70);
 
                 new Chart(ctx.getContext('2d'), {
@@ -1455,16 +1453,6 @@
                                 pointHoverBackgroundColor: color,
                                 pointHoverBorderColor: '#fff',
                                 pointHoverBorderWidth: 2,
-                                borderWidth: 1.5
-                            },
-                            {
-                                label: 'PE中位值(50%)',
-                                data: Array(displayLabels.length).fill(pe50),
-                                borderColor: '#8b5cf6',
-                                borderDash: [5, 5],
-                                pointRadius: 0,
-                                pointHoverRadius: 0,
-                                fill: false,
                                 borderWidth: 1.5
                             },
                             {
@@ -2272,9 +2260,8 @@
                     index.targetPE.fair != null &&
                     index.targetPE.undervalued != null;
                 const pe30 = hasTargetPE ? index.targetPE.overvalued : calculatePercentile(dailyPE, 30);
-                const pe50 = hasTargetPE ? index.targetPE.fair : calculatePercentile(dailyPE, 50);
                 const pe70 = hasTargetPE ? index.targetPE.undervalued : calculatePercentile(dailyPE, 70);
-                console.log(`分位线（近10年 ${index.pePercentileYears || '?'} 个交易日${hasTargetPE ? '' : '，回退当前窗口'}）: 30%=${pe30.toFixed(2)}, 50%=${pe50.toFixed(2)}, 70%=${pe70.toFixed(2)}`);
+                console.log(`分位线（近10年 ${index.pePercentileYears || '?'} 个交易日${hasTargetPE ? '' : '，回退当前窗口'}）: 30%=${pe30.toFixed(2)}, 70%=${pe70.toFixed(2)}（三档法，已去掉50%中位线）`);
 
                 // 销毁旧图表实例
                 if (historyChartInstance) {
@@ -2310,15 +2297,6 @@
                             pointHoverBackgroundColor: '#f97316',
                             pointHoverBorderColor: '#fff',
                             pointHoverBorderWidth: 2,
-                            borderWidth: 1.5
-                        }, {
-                            label: 'PE中位值(50%)',
-                            data: Array(dailyPE.length).fill(pe50),
-                            borderColor: '#8b5cf6',
-                            borderDash: [5, 5],
-                            pointRadius: 0,
-                            pointHoverRadius: 0,
-                            fill: false,
                             borderWidth: 1.5
                         }, {
                             label: 'PE 30%分位',
@@ -2379,13 +2357,22 @@
                                         return null;
                                     },
                                     afterBody: function(context) {
+                                        // 三档法：按「近10年历史分位」判断，与卡片状态、气泡分位行完全一致。
+                                        // 不再拿 PE 值和分位线数字直接比较（那样 62% 分位会被误判成"偏高"）。
                                         const currentPE = context[0].parsed.y;
-                                        let status = '';
-                                        if (currentPE < pe30) status = '低估区间';
-                                        else if (currentPE < pe50) status = '偏低';
-                                        else if (currentPE < pe70) status = '偏高';
-                                        else status = '高估区间';
-                                        return [``, status];
+                                        const peWindow = (index.peWindow10Y && index.peWindow10Y.length)
+                                            ? index.peWindow10Y : dailyPE;
+                                        const pct = computePEPercentile(currentPE, peWindow);
+                                        if (pct == null) return [``, ''];
+                                        let status, action;
+                                        if (pct < 30) {
+                                            status = '低估区'; action = '加大定投、分批加仓';
+                                        } else if (pct > 70) {
+                                            status = '高估区'; action = '暂停买入、分批止盈';
+                                        } else {
+                                            status = '合理区'; action = '正常定投、持有';
+                                        }
+                                        return [``, `${status} · ${action}`];
                                     }
                                 }
                             }
