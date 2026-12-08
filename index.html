@@ -1693,6 +1693,7 @@
             const color = isOn ? '#60a5fa' : '#34d399';
             fundChartInstance = new Chart(ctx, {
                 type: 'line',
+                plugins: [crosshairPlugin],
                 data: {
                     labels: f.dates,
                     datasets: [{
@@ -1718,7 +1719,8 @@
                             callbacks: {
                                 label: (c) => `${unit}: ${c.parsed.y}`
                             }
-                        }
+                        },
+                        crosshair: { enabled: true } // 与PE图一致的十字线
                     },
                     scales: {
                         x: {
