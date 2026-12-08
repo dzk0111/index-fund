@@ -974,6 +974,32 @@
                 roe: null,
                 targetPE: null,
                 status: null
+            },
+            {
+                id: 'hlw50',
+                name: '中国互联网50',
+                code: 'H30533',
+                currentPE: null,
+                pePercentile: null,
+                currentPB: null,
+                pbPercentile: null,
+                dividendRate: null,
+                roe: null,
+                targetPE: null,
+                status: null
+            },
+            {
+                id: 'yx',
+                name: '中证动漫游戏',
+                code: '930901',
+                currentPE: null,
+                pePercentile: null,
+                currentPB: null,
+                pbPercentile: null,
+                dividendRate: null,
+                roe: null,
+                targetPE: null,
+                status: null
             }
         ];
 
@@ -1240,16 +1266,19 @@
                     <div class="bg-slate-800/60 backdrop-blur border border-slate-700 rounded-2xl p-6 mb-8">
                         <h2 class="text-xl font-bold text-white mb-1">🧮 情景模拟测算（条件假设）</h2>
                         <p class="text-xs text-amber-400/90 mb-4">⚠️ 这是"假设都成立"的测算，不是预测。请先看假设，再看数字。</p>
+                        ${!index.predictions ? `<div class="mb-4 p-4 bg-amber-900/30 border border-amber-700/50 rounded-xl text-sm text-amber-200 leading-relaxed">
+                            ℹ️ 该指数暂无可靠的 <strong>ROE / 股息率</strong> 数据源，情景测算需要这两项，故本表不适用。PE 走势图、历史分位与低估/合理/高估状态均正常可用。
+                        </div>` : ''}
                         <div class="bg-slate-700/50 rounded-xl p-4 mb-4">
                             <div class="text-sm font-mono text-center text-blue-300 mb-4 leading-relaxed">
                                 年化收益 = [ (目标PE ÷ 当前PE) × (1 + ROE×(1−派息率))<sup>年数</sup> ]<sup>1/年数</sup> − 1
                             </div>
                             <div class="text-sm text-gray-300 space-y-2">
                                 <p><strong>当前情景：${currentTab === 'undervalued' ? '乐观（PE回到高估区间）' : currentTab === 'fair' ? '中性（PE回到合理区间）' : '悲观（PE回到低估区间）'}</strong></p>
-                                <p>• <span class="text-cyan-300">假设1｜派息率</span> = 股息率×同口径PE = ${(index.dividendRate * 100).toFixed(2)}% × ${payoutPE.toFixed(2)} = <strong class="text-white">${(payoutRatio * 100).toFixed(1)}%</strong>（分红占利润比例${index.weightedPE != null ? '，创业板用加权PE反推，与展示的等权PE不同' : ''}）</p>
-                                <p>• <span class="text-cyan-300">假设2｜留存盈利增长</span> = ROE×(1−派息率) = ${(index.roe * 100).toFixed(2)}%×${(retentionRate * 100).toFixed(1)}% = <strong class="text-white">${retainedEarningsPercent}%/年</strong>（假设未来维持不变）</p>
+                                <p>• <span class="text-cyan-300">假设1｜派息率</span> = 股息率×同口径PE = ${index.dividendRate ? (index.dividendRate * 100).toFixed(2) + '%' : '--'} × ${payoutPE ? payoutPE.toFixed(2) : '--'} = <strong class="text-white">${index.dividendRate ? (payoutRatio * 100).toFixed(1) + '%' : '--'}</strong>（分红占利润比例${index.weightedPE != null ? '，创业板用加权PE反推，与展示的等权PE不同' : ''}）</p>
+                                <p>• <span class="text-cyan-300">假设2｜留存盈利增长</span> = ROE×(1−派息率) = ${index.roe ? (index.roe * 100).toFixed(2) + '%' : '--'}×${(retentionRate * 100).toFixed(1)}% = <strong class="text-white">${index.roe ? retainedEarningsPercent + '%/年' : '--'}</strong>（假设未来维持不变）</p>
                                 <p>• <span class="text-cyan-300">假设3｜估值回归</span>：PE ${index.currentPE.toFixed(2)} → ${targetPE.toFixed(2)}（${peChangePercent > 0 ? '+' : ''}${peChangePercent}%/年），${isCustomPE ? '<span class="text-amber-400">(手动设定)</span>' : '(近10年分位值)'}</p>
-                                <p class="font-bold text-green-400 mt-2 pt-2 border-t border-slate-600">7年年化测算：<span class="text-lg">${totalPercent}%</span>（核心周期）</p>
+                                <p class="font-bold text-green-400 mt-2 pt-2 border-t border-slate-600">7年年化测算：<span class="text-lg">${annualReturn != null ? totalPercent + '%' : '数据不足'}</span>（核心周期）</p>
                                 <p class="text-xs text-gray-500 mt-2 leading-relaxed">
                                     隐含前提：未来7年 ROE 和派息率维持当前水平、PE 回归到设定值。三者任一变化都会让结果明显偏离。
                                 </p>
