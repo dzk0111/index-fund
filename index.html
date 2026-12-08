@@ -1645,12 +1645,15 @@
                         ${card(entry.onmarket, 'onmarket', '场内', '#60a5fa', '📈')}
                         ${card(entry.offmarket, 'offmarket', '场外', '#34d399', '📊')}
                     </div>
-                    <p class="text-xs text-gray-500 mt-3">ℹ️ 场内为交易所实时成交价、场外为基金单位净值，两者口径不同，曲线仅供长期走势参考，不构成投资建议。</p>
+                    <p class="text-xs text-gray-500 mt-3">ℹ️ 场内为交易所成交价、场外为基金单位净值，两者口径不同；点开卡片后可切换「前复权 / 未复权」曲线（前复权按真实份额折算比例还原，最新价不变）。曲线仅供长期走势参考，不构成投资建议。</p>
                 </div>`;
         }
 
         // 基金历史曲线弹窗
         let fundChartInstance = null;
+        let fundCurrentF = null;
+        let fundCurrentType = null;
+        let fundCurrentMode = 'adj'; // 'adj' 前复权 | 'raw' 未复权
         function showFundChart(indexId, type) {
             const entry = fundHistoryData && fundHistoryData.funds && fundHistoryData.funds[indexId];
             if (!entry || !entry[type]) return;
@@ -1675,15 +1678,28 @@
                             <div class="flex items-center gap-3 mb-1">
                                 <span class="px-2 py-0.5 rounded-full text-xs font-bold" style="background:${badgeColor}22;color:${badgeColor};border:1px solid ${badgeColor}66">${badge}</span>
                                 <h3 class="text-xl font-bold text-white">${f.name}</h3>
+                                <span id="fundAdjBadge" class="px-2 py-0.5 rounded-full text-xs font-bold"></span>
                             </div>
                             <div class="text-xs text-gray-400 font-mono">${f.code} · 成立 ${f.establish} · 规模 ${f.scale}</div>
                         </div>
                         <button onclick="closeFundChart()" class="text-gray-400 hover:text-white text-2xl leading-none px-2">×</button>
                     </div>
                     <div class="p-6">
+                        <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-gray-400">复权口径</span>
+                                <div class="inline-flex rounded-lg border border-slate-600 overflow-hidden">
+                                    <button id="fundModeAdj" onclick="setFundMode('adj')" class="px-3 py-1 text-xs font-bold transition-colors">前复权</button>
+                                    <button id="fundModeRaw" onclick="setFundMode('raw')" class="px-3 py-1 text-xs font-bold transition-colors">未复权</button>
+                                </div>
+                            </div>
+                            <span class="text-xs text-gray-500">切换后十字线与悬停数值同步</span>
+                        </div>
                         <div style="position:relative;height:420px"><canvas id="fundChartCanvas"></canvas></div>
                         <div class="mt-4 p-3 bg-slate-800/60 rounded-xl text-xs text-gray-400 leading-relaxed">
-                            📌 数据来源：${f.source}（按交易日每日采样，共 ${f.dates.length} 个真实数据点）。<strong class="text-gray-300">${unit}</strong>口径，非复权收益，不含分红再投资。曲线展示基金长期价格/净值走势，不代表指数估值分位。
+                            <div>📌 数据来源：${f.source}（按交易日每日采样，共 ${f.dates.length} 个真实数据点）。<strong class="text-gray-300">${unit}</strong>口径。</div>
+                            <div class="mt-1">当前显示 <strong id="fundModeDesc" class="text-amber-300"></strong>：前复权按真实份额折算比例还原历史价格，<strong class="text-gray-300">最新价格保持原始真实值</strong>；切换「未复权」可查看交易所/基金公司公布的原始价格/净值。前复权仅处理份额折算，<strong class="text-gray-300">不含现金分红再投资</strong>。曲线不代表指数估值分位。</div>
+                            <div id="fundEvents" class="mt-2 text-amber-300/90"></div>
                         </div>
                     </div>
                 </div>`;
@@ -1691,14 +1707,27 @@
 
             const ctx = document.getElementById('fundChartCanvas').getContext('2d');
             const color = isOn ? '#60a5fa' : '#34d399';
+            const hasAdj = Array.isArray(f.adj_values) && f.adj_values.length === f.dates.length;
+            fundCurrentF = f;
+            fundCurrentType = type;
+            fundCurrentMode = hasAdj ? 'adj' : 'raw';
+
+            const events = (f.adj_events && f.adj_events.length) ? f.adj_events : [];
+            const evEl = document.getElementById('fundEvents');
+            evEl.innerHTML = events.length
+                ? '⚙ 已识别份额折算 ' + events.length + ' 次：' + events.map(e => e.date + ' ×' + e.ratio.toFixed(3)).join('、') + '（按真实跳降比例还原，非插值）'
+                : (hasAdj ? '✅ 该基金历史未识别到份额折算/拆分，前复权曲线与原始数据一致。' : '⚠ 该基金暂无前复权数据，仅显示未复权原始数据。');
+            const btnAdj = document.getElementById('fundModeAdj');
+            if (!hasAdj) { btnAdj.disabled = true; btnAdj.style.opacity = '.4'; btnAdj.style.cursor = 'not-allowed'; }
+
             fundChartInstance = new Chart(ctx, {
                 type: 'line',
                 plugins: [crosshairPlugin],
                 data: {
                     labels: f.dates,
                     datasets: [{
-                        label: unit,
-                        data: f.values,
+                        label: (hasAdj ? '前复权' : '未复权') + unit,
+                        data: hasAdj ? f.adj_values : f.values,
                         borderColor: color,
                         backgroundColor: color + '22',
                         borderWidth: 2,
@@ -1717,7 +1746,7 @@
                         legend: { labels: { color: '#cbd5e1' } },
                         tooltip: {
                             callbacks: {
-                                label: (c) => `${unit}: ${c.parsed.y}`
+                                label: (c) => `${fundCurrentMode === 'adj' ? '前复权' : '未复权'} ${unit}: ${c.parsed.y}`
                             }
                         },
                         crosshair: { enabled: true } // 与PE图一致的十字线
@@ -1734,7 +1763,38 @@
                     }
                 }
             });
+            setFundMode(fundCurrentMode); // 初始化按钮/标注状态
         }
+
+        // 前复权 / 未复权 切换
+        function setFundMode(mode) {
+            if (!fundChartInstance || !fundCurrentF) return;
+            const f = fundCurrentF;
+            const hasAdj = Array.isArray(f.adj_values) && f.adj_values.length === f.dates.length;
+            if (mode === 'adj' && !hasAdj) return;
+            fundCurrentMode = mode;
+            const isAdj = mode === 'adj';
+            const unit = fundCurrentType === 'onmarket' ? '成交价 (元)' : '单位净值 (元)';
+            const ds = fundChartInstance.data.datasets[0];
+            ds.data = isAdj ? f.adj_values : f.values;
+            ds.label = (isAdj ? '前复权' : '未复权') + unit;
+            fundChartInstance.update('none');
+
+            const btnA = document.getElementById('fundModeAdj');
+            const btnR = document.getElementById('fundModeRaw');
+            if (btnA) btnA.className = 'px-3 py-1 text-xs font-bold transition-colors ' + (isAdj ? 'bg-blue-500 text-white' : 'bg-slate-800 text-gray-400 hover:text-white');
+            if (btnR) btnR.className = 'px-3 py-1 text-xs font-bold transition-colors ' + (!isAdj ? 'bg-blue-500 text-white' : 'bg-slate-800 text-gray-400 hover:text-white');
+            const badge = document.getElementById('fundAdjBadge');
+            if (badge) {
+                badge.textContent = isAdj ? '前复权' : '未复权';
+                badge.style.background = isAdj ? 'rgba(251,191,36,0.15)' : 'rgba(148,163,184,0.15)';
+                badge.style.color = isAdj ? '#fbbf24' : '#cbd5e1';
+                badge.style.border = '1px solid ' + (isAdj ? 'rgba(251,191,36,0.4)' : 'rgba(148,163,184,0.4)');
+            }
+            const desc = document.getElementById('fundModeDesc');
+            if (desc) desc.textContent = isAdj ? '前复权曲线' : '未复权原始曲线';
+        }
+
         function closeFundChart() {
             if (fundChartInstance) { fundChartInstance.destroy(); fundChartInstance = null; }
             const modal = document.getElementById('fundChartModal');
