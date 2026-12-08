@@ -1683,7 +1683,7 @@
                     <div class="p-6">
                         <div style="position:relative;height:420px"><canvas id="fundChartCanvas"></canvas></div>
                         <div class="mt-4 p-3 bg-slate-800/60 rounded-xl text-xs text-gray-400 leading-relaxed">
-                            📌 数据来源：${f.source}（月末采样，真实数据）。<strong class="text-gray-300">${unit}</strong>口径，非复权收益，不含分红再投资。曲线展示基金长期价格/净值走势，不代表指数估值分位。
+                            📌 数据来源：${f.source}（按交易日每日采样，共 ${f.dates.length} 个真实数据点）。<strong class="text-gray-300">${unit}</strong>口径，非复权收益，不含分红再投资。曲线展示基金长期价格/净值走势，不代表指数估值分位。
                         </div>
                     </div>
                 </div>`;
@@ -1710,6 +1710,7 @@
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
+                    animation: false, // 每日采样点数多，关闭入场动画，不影响数据完整性
                     interaction: { mode: 'index', intersect: false },
                     plugins: {
                         legend: { labels: { color: '#cbd5e1' } },
