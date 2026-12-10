@@ -1,0 +1,6 @@
+{
+  "endpoint": "",
+  "site": "dengyulai",
+  "enabled": false,
+  "note": "自建 Cloudflare Worker 访问统计。endpoint 为空时前端自动回退到不蒜子；部署成功后填入 Worker 地址即可切换。"
+}
