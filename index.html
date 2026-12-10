@@ -1138,9 +1138,9 @@
                         <p>投资有风险，入市需谨慎</p>
                         <p class="mt-2">💡 等雨来策略：低估多买，合理正常，高估卖出或批量卖出</p>
                         <p class="mt-3 text-gray-400 text-xs">
-                            <span id="busuanzi_container_site_pv">📊 总访问：<span id="busuanzi_value_site_pv"></span> 次</span>
+                            <span id="busuanzi_container_site_pv">📊 总访问：<span id="busuanzi_value_site_pv">—</span> 次</span>
                             <span class="mx-2">|</span>
-                            <span id="busuanzi_container_site_uv">👤 访客数：<span id="busuanzi_value_site_uv"></span> 人</span>
+                            <span id="busuanzi_container_site_uv">👤 访客数：<span id="busuanzi_value_site_uv">—</span> 人</span>
                         </p>
                     </footer>
                 </div>
@@ -1434,10 +1434,54 @@
         }
 
 
+        // 访问统计（不蒜子官方计数接口，避免依赖已失效的第三方镜像脚本）
+        // 说明：footer 由 JS 动态渲染，第三方脚本在 DOMContentLoaded 时扫描不到 span，
+        // 因此在首页渲染后主动用 JSONP 取数并填入；取数失败显示 —，不伪装数据。
+        let visitorStatsCache = null; // 缓存，避免切换页面重复计数
+        function loadVisitorStats() {
+            if (visitorStatsCache) {
+                applyVisitorStats(visitorStatsCache);
+                return;
+            }
+            const cbName = 'visitorCb_' + Date.now();
+            const fill = (data) => {
+                if (data && typeof data === 'object') visitorStatsCache = data;
+                applyVisitorStats(data);
+                cleanup();
+            };
+            const fail = () => {
+                applyVisitorStats(null); // 显示 —
+                cleanup();
+            };
+            let done = false;
+            const cleanup = () => {
+                if (done) return;
+                done = true;
+                try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+                if (script && script.parentNode) script.parentNode.removeChild(script);
+                if (timer) clearTimeout(timer);
+            };
+            window[cbName] = fill;
+            let script = document.createElement('script');
+            let timer = setTimeout(fail, 8000); // 8秒超时降级
+            script.src = 'https://busuanzi.ibruce.info/busuanzi?jsonpCallback=' + cbName;
+            script.async = true;
+            script.onerror = fail;
+            document.head.appendChild(script);
+        }
+        function applyVisitorStats(data) {
+            const pv = document.getElementById('busuanzi_value_site_pv');
+            const uv = document.getElementById('busuanzi_value_site_uv');
+            const val = (x) => (data && Number.isFinite(Number(data[x])) && Number(data[x]) > 0) ? String(data[x]) : '—';
+            if (pv) pv.textContent = val('site_pv');
+            if (uv) uv.textContent = val('site_uv');
+        }
+
         // 路由函数
         function showHomePage() {
             document.getElementById('app').innerHTML = renderHomePage();
             initMiniCharts();
+            loadVisitorStats(); // 渲染 footer 后再取访问数
         }
 
         // 初始化每个指数卡片的迷你PE历史曲线图
@@ -3169,6 +3213,5 @@
             showHomePage();
         });
     </script>
-    <script async src="https://busuanzi.icodeq.com/busuanzi.pure.mini.js"></script>
 </body>
 </html>
