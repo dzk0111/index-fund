@@ -449,6 +449,7 @@
         let dataQualityReport = null; // 数据质量报告
         let indexConfigData = null;   // 手动配置数据（PB/ROE/股息率）
         let fundHistoryData = null;   // 对应基金历史曲线（场内/场外）
+        let visitorCounterConfig = null; // 自建访问统计配置（Cloudflare Worker）
 
         // 加载对应基金历史曲线数据
         async function loadFundHistory() {
@@ -1434,25 +1435,83 @@
         }
 
 
-        // 访问统计（不蒜子官方计数接口，避免依赖已失效的第三方镜像脚本）
-        // 说明：footer 由 JS 动态渲染，第三方脚本在 DOMContentLoaded 时扫描不到 span，
-        // 因此在首页渲染后主动用 JSONP 取数并填入；取数失败显示 —，不伪装数据。
+        // ===== 访问统计：自建 Cloudflare Worker 优先，不蒜子兜底 =====
+        // 自建方案：PV 按会话去重、UV 按访客指纹+自然日去重，数据存 Cloudflare KV。
+        // 配置文件 counter_config.json 里带 endpoint；部署前为空/缺失时自动回退不蒜子。
+        // 任何一路失败都显示 — ，绝不伪装数据。
         let visitorStatsCache = null; // 缓存，避免切换页面重复计数
+
+        function getSessionId() {
+            // 同一浏览器标签会话内保持稳定，刷新不重复计 PV；关闭标签后重新计数
+            try {
+                let sid = sessionStorage.getItem('dyl_visitor_sid');
+                if (!sid) {
+                    sid = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+                    sessionStorage.setItem('dyl_visitor_sid', sid);
+                }
+                return sid;
+            } catch (e) {
+                return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+            }
+        }
+
         function loadVisitorStats() {
             if (visitorStatsCache) {
                 applyVisitorStats(visitorStatsCache);
                 return;
             }
+            trySelfHostedStats()
+                .then(data => {
+                    if (data && data.ok) {
+                        visitorStatsCache = data;
+                        applyVisitorStats(data);
+                    } else {
+                        loadBusuanziFallback();
+                    }
+                })
+                .catch(() => loadBusuanziFallback());
+        }
+
+        // 自建 Worker：上报一次并取回计数（POST /api/hit）
+        async function trySelfHostedStats() {
+            if (!visitorCounterConfig) {
+                try {
+                    const resp = await fetch('counter_config.json?t=' + Date.now(), { cache: 'no-store' });
+                    if (resp.ok) visitorCounterConfig = await resp.json();
+                } catch (e) { /* 配置读不到就走兜底 */ }
+            }
+            const ep = visitorCounterConfig && visitorCounterConfig.endpoint;
+            if (!ep) return null;
+            const site = (visitorCounterConfig && visitorCounterConfig.site) || 'dengyulai';
+            const ctl = new AbortController();
+            const timer = setTimeout(() => ctl.abort(), 6000);
+            try {
+                const resp = await fetch(ep.replace(/\/$/, '') + '/api/hit', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ site: site, sid: getSessionId() }),
+                    signal: ctl.signal,
+                    mode: 'cors'
+                });
+                clearTimeout(timer);
+                if (!resp.ok) return null;
+                const data = await resp.json();
+                return (data && data.ok) ? data : null;
+            } catch (e) {
+                clearTimeout(timer);
+                return null;
+            }
+        }
+
+        // 兜底：不蒜子官方 JSONP 计数（只读，不伪装数据）
+        function loadBusuanziFallback() {
             const cbName = 'visitorCb_' + Date.now();
             const fill = (data) => {
                 if (data && typeof data === 'object') visitorStatsCache = data;
                 applyVisitorStats(data);
                 cleanup();
             };
-            const fail = () => {
-                applyVisitorStats(null); // 显示 —
-                cleanup();
-            };
+            const fail = () => { applyVisitorStats(null); cleanup(); };
             let done = false;
             const cleanup = () => {
                 if (done) return;
@@ -1463,12 +1522,13 @@
             };
             window[cbName] = fill;
             let script = document.createElement('script');
-            let timer = setTimeout(fail, 8000); // 8秒超时降级
+            let timer = setTimeout(fail, 8000);
             script.src = 'https://busuanzi.ibruce.info/busuanzi?jsonpCallback=' + cbName;
             script.async = true;
             script.onerror = fail;
             document.head.appendChild(script);
         }
+
         function applyVisitorStats(data) {
             const pv = document.getElementById('busuanzi_value_site_pv');
             const uv = document.getElementById('busuanzi_value_site_uv');
