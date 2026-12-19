@@ -247,7 +247,20 @@
                 }
             }
             (tooltip.afterBody || []).forEach(line => {
-                if (line) parts.push('<div style="color:#d97706;font-size:' + bodySize + 'px">' + esc(line) + '</div>');
+                if (!line) return;
+                // 估值区间重点显示：把「低估区/合理区/高估区」做成实心小标签，
+                // 颜色与图表三档背景色一致（绿/黄橙/红），后面的操作建议保持原样。
+                const m = String(line).match(/^(低估区|合理区|高估区)\s*·\s*([\s\S]*)$/);
+                if (m) {
+                    const badgeColor = { '低估区': '#16a34a', '合理区': '#d97706', '高估区': '#dc2626' }[m[1]];
+                    parts.push('<div style="margin-top:2px">' +
+                        '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:' + badgeColor +
+                        ';color:#fff;font-weight:bold;font-size:' + bodySize + 'px">' + esc(m[1]) + '</span>' +
+                        '<span style="color:#d97706;font-size:' + bodySize + 'px"> · ' + esc(m[2]) + '</span>' +
+                        '</div>');
+                } else {
+                    parts.push('<div style="color:#d97706;font-size:' + bodySize + 'px">' + esc(line) + '</div>');
+                }
             });
             el.innerHTML = parts.join('');
             el.style.padding = pad + 'px';
