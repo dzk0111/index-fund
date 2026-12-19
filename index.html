@@ -4,13 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>指数基金投资辅助工具 - 等雨来策略</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- 本地静态资源：Tailwind 预编译 CSS + Chart.js，避免跨境 CDN 拖慢首屏 -->
+    <link rel="stylesheet" href="tailwind.min.css">
+    <script src="chart.umd.min.js"></script>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-        
         * {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
         }
         
         body {
@@ -464,18 +463,27 @@
         let fundHistoryData = null;   // 对应基金历史曲线（场内/场外）
         let visitorCounterConfig = null; // 自建访问统计配置（Cloudflare Worker）
 
-        // 加载对应基金历史曲线数据
+        // 加载对应基金历史曲线数据（按需：首次进入详情页时才请求，避免首屏下载 1.8MB）
+        let fundHistoryLoading = null;
         async function loadFundHistory() {
-            try {
-                const response = await fetch('fund_history.json');
-                fundHistoryData = await response.json();
-                console.log('基金曲线数据加载成功，共', Object.keys(fundHistoryData.funds || {}).length, '个指数');
-                return true;
-            } catch (error) {
-                console.log('未找到基金曲线数据 fund_history.json');
-                fundHistoryData = null;
-                return false;
-            }
+            // 已加载或正在加载则复用，避免重复请求
+            if (fundHistoryData) return true;
+            if (fundHistoryLoading) return fundHistoryLoading;
+            fundHistoryLoading = (async () => {
+                try {
+                    const response = await fetch('fund_history.json');
+                    fundHistoryData = await response.json();
+                    console.log('基金曲线数据加载成功，共', Object.keys(fundHistoryData.funds || {}).length, '个指数');
+                    return true;
+                } catch (error) {
+                    console.log('未找到基金曲线数据 fund_history.json');
+                    fundHistoryData = null;
+                    return false;
+                } finally {
+                    fundHistoryLoading = null;
+                }
+            })();
+            return fundHistoryLoading;
         }
         
         // 加载数据质量报告
@@ -487,8 +495,8 @@
                 return true;
             } catch (error) {
                 console.log('未找到数据质量报告文件:', error.message);
-                // 如果报告不存在，尝试从现有数据实时计算
-                dataQualityReport = generateQualityReportFromData();
+                // 先不补算：generateQualityReportFromData 依赖 PE 数据，
+                // 并行加载时 PE 可能还没就绪，改由初始化流程在 Promise.all 后统一补算。
                 return false;
             }
         }
@@ -1211,7 +1219,7 @@
                         <div class="text-gray-400 mt-1">${index.code}</div>
                     </header>
 
-                    ${renderFundCards(index.id)}
+                    <div id="fund-cards-slot">${renderFundCards(index.id)}</div>
 
                     <!-- Current Valuation -->
                     <div class="bg-slate-800/60 backdrop-blur border border-slate-700 rounded-2xl p-6 mb-8">
@@ -1925,6 +1933,14 @@
             currentHistoryRange = '10years';
             document.getElementById('app').innerHTML = renderDetailPage(indexId, currentTab);
             initCharts(indexId, currentTab);
+            // 基金曲线数据按需加载：首次进入详情页才请求 1.8MB 的 fund_history.json，
+            // 加载完只替换基金卡片容器，不重渲染整页（避免打断图表和当前标签）。
+            if (!fundHistoryData) {
+                loadFundHistory().then(() => {
+                    const slot = document.getElementById('fund-cards-slot');
+                    if (slot) slot.innerHTML = renderFundCards(currentIndexId);
+                });
+            }
         }
 
         function switchTab(indexId, tab) {
@@ -3274,14 +3290,14 @@
 
         // 初始化应用
         document.addEventListener('DOMContentLoaded', async () => {
-            // 尝试加载真实的PE历史数据
-            await loadRealPEHistory();
-            // 加载手动配置数据（PB/ROE/股息率）
-            await loadIndexConfig();
-            // 加载数据质量报告
-            await loadDataQualityReport();
-            // 加载对应基金历史曲线
-            await loadFundHistory();
+            // 首屏三个数据并行加载（原为串行，耗时累加）；基金曲线数据改为进入详情页按需加载。
+            await Promise.all([
+                loadRealPEHistory(),   // PE 历史（质量报告 fallback 依赖它）
+                loadIndexConfig(),     // PB/ROE/股息率
+                loadDataQualityReport()// 数据质量报告
+            ]);
+            // 质量报告文件缺失时，此时 PE 数据已就绪，再补算
+            if (!dataQualityReport) dataQualityReport = generateQualityReportFromData();
             // 显示首页
             showHomePage();
         });
